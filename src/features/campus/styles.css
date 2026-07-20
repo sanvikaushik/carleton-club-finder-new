@@ -194,3 +194,166 @@
   opacity: 0.7;
   pointer-events: none;
 }
+
+/* Interactive MapLibre + Mapillary campus map */
+.campusStreetCard {
+  background: rgba(8, 12, 20, 0.72);
+}
+.campusStreetToolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px 0;
+}
+.campusStreetHint {
+  font-size: 12px;
+  font-weight: 800;
+  color: rgba(255, 255, 255, 0.7);
+}
+.campusStreetActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.campusStreetBtn {
+  border-radius: 12px;
+  border: 1px solid rgba(200, 16, 46, 0.45);
+  background: rgba(200, 16, 46, 0.22);
+  color: rgba(255, 255, 255, 0.95);
+  font-weight: 900;
+  font-size: 12px;
+  padding: 8px 12px;
+  cursor: pointer;
+}
+.campusStreetBtn:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+.campusStreetBtn.subtle {
+  border-color: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+}
+.campusStreetBtn.walkHere {
+  margin: 0 12px 12px;
+  width: calc(100% - 24px);
+}
+.campusStreetBanner {
+  margin: 10px 14px 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 214, 10, 0.28);
+  background: rgba(255, 214, 10, 0.08);
+  color: rgba(255, 250, 230, 0.92);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.35;
+}
+.campusStreetBanner code {
+  font-size: 11px;
+  font-weight: 900;
+}
+.campusStreetLayout {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0;
+  min-height: 420px;
+}
+.campusStreetLayout.isSplit {
+  grid-template-columns: 1fr;
+}
+@media (min-width: 900px) {
+  .campusStreetLayout.isSplit {
+    grid-template-columns: 1.1fr 0.9fr;
+    min-height: 520px;
+  }
+}
+.campusStreetMapPane {
+  position: relative;
+  min-height: 420px;
+}
+.campusStreetMapCanvas {
+  width: 100%;
+  height: 420px;
+}
+.campusStreetLayout.isSplit .campusStreetMapCanvas {
+  height: 520px;
+}
+.campusStreetTooltip {
+  z-index: 3;
+  pointer-events: none;
+}
+.campusStreetViewPane {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  background: #0a0e14;
+  min-height: 360px;
+}
+@media (min-width: 900px) {
+  .campusStreetViewPane {
+    border-top: none;
+    border-left: 1px solid rgba(255, 255, 255, 0.1);
+  }
+}
+.campusStreetViewHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px 8px;
+}
+.campusStreetViewTitle {
+  font-size: 14px;
+  font-weight: 1000;
+}
+.campusStreetViewMeta {
+  margin-top: 4px;
+  font-size: 11px;
+  font-weight: 800;
+  color: rgba(255, 255, 255, 0.62);
+}
+.campusStreetStatus {
+  margin: 0 14px 8px;
+  font-size: 12px;
+  font-weight: 800;
+  color: rgba(255, 255, 255, 0.72);
+}
+.campusStreetStatus.error {
+  color: #ffb4b4;
+}
+.campusStreetViewer {
+  flex: 1;
+  min-height: 280px;
+  width: 100%;
+  position: relative;
+}
+.campusMapPopup .maplibregl-popup-content {
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.campusMapPopup .maplibregl-popup-tip {
+  border-top-color: rgba(8, 12, 20, 0.94);
+}
+.campusMapPopupInner {
+  max-width: 220px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(8, 12, 20, 0.94);
+  box-shadow: 0 16px 30px rgba(0, 0, 0, 0.38);
+  color: rgba(255, 255, 255, 0.95);
+}
+.campusMapPopupTitle {
+  font-size: 13px;
+  font-weight: 1000;
+  line-height: 1.2;
+}
+.campusMapPopupMeta {
+  margin-top: 4px;
+  font-size: 11px;
+  font-weight: 800;
+  color: rgba(255, 255, 255, 0.72);
+}

@@ -40,3 +40,6 @@ Thumbs.db
 # ----------------------
 .env
 .env.*
+# Keep example env templates trackable
+!.env.example
+!server/.env.example

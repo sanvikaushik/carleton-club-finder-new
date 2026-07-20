@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { getBuildings, getEvents, getFriends, Building, EventModel, Friend } from "../../api/client";
-import { CampusImageMap } from "./CampusImageMap";
+import { CampusStreetMap } from "./CampusStreetMap";
 import { mergeCampusMapBuildings } from "./campusMapData";
 import { SegmentedControl, SegmentedOption } from "../../shared/components/SegmentedControl";
 import { BuildingCardPopup } from "./BuildingCardPopup";
@@ -129,8 +129,8 @@ export const HomeMap: React.FC = () => {
           <div className="mapLoading">Loading campus events...</div>
         </div>
       ) : (
-        <CampusImageMap
-          ariaLabel="Campus map"
+        <CampusStreetMap
+          ariaLabel="Carleton campus street map"
           buildings={buildings}
           countsByBuilding={eventCountsByBuilding}
           friendCountsByBuilding={friendCountsByBuilding}

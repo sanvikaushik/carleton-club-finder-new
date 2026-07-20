@@ -48,6 +48,22 @@ npm run dev
 
 Frontend runs at `http://localhost:5173` (Vite proxies `/api` and `/uploads` to Flask).
 
+### Campus map (Mapillary street walk)
+
+The home / building maps use **MapLibre** (interactive Carleton map + hover building names) and **Mapillary** (street-level walk).
+
+1. Sign in at [mapillary.com](https://www.mapillary.com) and [register an application](https://www.mapillary.com/dashboard/developers).
+2. Copy the **Client Token** / access token.
+3. Copy `.env.example` to `.env` in the project root and set:
+
+```bash
+VITE_MAPILLARY_ACCESS_TOKEN=your_client_token_here
+```
+
+4. Restart `npm run dev`.
+
+Without a token, the interactive map and building hover still work; street walk shows a setup banner.
+
 ## Extending the app
 
 See **[docs/EXTENDING.md](docs/EXTENDING.md)** for feature folders, Atlas collections, and how to add domains.

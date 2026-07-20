@@ -2,6 +2,9 @@ export type Building = {
   id: string;
   name: string;
   mapPosition?: { x: number; y: number };
+  /** WGS84 coordinates for interactive campus map / Mapillary. */
+  lat?: number;
+  lng?: number;
   floors: number[];
   todayEventsCount?: number;
 };

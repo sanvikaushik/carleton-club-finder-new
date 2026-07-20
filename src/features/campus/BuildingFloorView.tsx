@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Building, EventModel, getBuildings, getEvents } from "../../api/client";
-import { CampusImageMap } from "./CampusImageMap";
+import { CampusStreetMap } from "./CampusStreetMap";
 import { mergeCampusMapBuildings } from "./campusMapData";
 
 function isSameLocalDate(a: Date, b: Date) {
@@ -134,8 +134,8 @@ export const BuildingFloorView: React.FC = () => {
             {activeEventsToday.length} active event{activeEventsToday.length === 1 ? "" : "s"} today
           </div>
         </div>
-        <CampusImageMap
-          ariaLabel={`Campus map with ${building.name} highlighted`}
+        <CampusStreetMap
+          ariaLabel={`Carleton campus map with ${building.name} highlighted`}
           buildings={buildings}
           countsByBuilding={activeCountsByBuilding}
           selectedBuildingId={building.id}
