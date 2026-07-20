@@ -7,6 +7,11 @@ from uuid import uuid4
 from werkzeug.datastructures import FileStorage
 from werkzeug.utils import secure_filename
 
+try:
+    from .config import get_max_image_bytes, get_upload_folder
+except ImportError:
+    from config import get_max_image_bytes, get_upload_folder
+
 
 ALLOWED_EXTENSIONS = {
     ".jpg": "image/jpeg",
@@ -15,7 +20,6 @@ ALLOWED_EXTENSIONS = {
     ".webp": "image/webp",
     ".gif": "image/gif",
 }
-MAX_IMAGE_BYTES = 5 * 1024 * 1024
 
 
 class UploadValidationError(ValueError):
@@ -23,7 +27,11 @@ class UploadValidationError(ValueError):
 
 
 def get_upload_root() -> Path:
-    return Path(__file__).resolve().parent / "uploads"
+    return get_upload_folder()
+
+
+# Compatibility for create_app; prefer get_max_image_bytes() at runtime.
+MAX_IMAGE_BYTES = get_max_image_bytes()
 
 
 def ensure_upload_directories() -> None:
@@ -47,7 +55,7 @@ def _validate_upload(file: FileStorage) -> str:
     file.stream.seek(0, os.SEEK_END)
     size = file.stream.tell()
     file.stream.seek(0)
-    if size > MAX_IMAGE_BYTES:
+    if size > get_max_image_bytes():
         raise UploadValidationError("Images must be 5 MB or smaller.")
 
     return extension

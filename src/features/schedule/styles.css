@@ -1,0 +1,6 @@
+/* schedule styles — class names preserved from app.css */
+.weekSchedule {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}

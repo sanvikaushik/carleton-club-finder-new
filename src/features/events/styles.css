@@ -1,0 +1,189 @@
+/* events styles — class names preserved from app.css */
+.eventRow {
+  width: 100%;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: white;
+  border-radius: 14px;
+  padding: 12px;
+  text-align: left;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+.eventRowMain {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.eventRowTitle {
+  font-weight: 900;
+  font-size: 13px;
+  line-height: 1.2;
+}
+.eventRowMeta {
+  font-weight: 700;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.eventRowBadges {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.eventCard {
+  border-radius: var(--radius);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: var(--shadow);
+  padding: 14px;
+}
+.eventCardImage {
+  width: 100%;
+  height: 148px;
+  object-fit: cover;
+  border-radius: 16px;
+  margin-bottom: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+.eventCardHeader {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 10px;
+}
+.eventCardTitle {
+  font-weight: 1000;
+  font-size: 15px;
+  line-height: 1.2;
+}
+.eventCardClub {
+  font-weight: 900;
+  font-size: 12px;
+  color: var(--muted);
+}
+.eventCardMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.eventCardLine {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: rgba(255, 255, 255, 0.9);
+}
+.eventCardFooter {
+  margin-top: 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 12px;
+}
+.eventCard.isLive {
+  border-color: rgba(200, 16, 46, 0.34);
+  background: linear-gradient(180deg, rgba(200, 16, 46, 0.14), rgba(255, 255, 255, 0.04));
+}
+.eventCardTitleRow {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+}
+.eventBadgeRow {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.eventBadge {
+  border-radius: 999px;
+  padding: 6px 9px;
+  font-weight: 1000;
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+.eventBadge {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.attendanceMeter {
+  margin-top: 12px;
+}
+.attendanceMeter.compact {
+  margin-top: 10px;
+}
+.attendanceMeterTop {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+  font-size: 11px;
+  font-weight: 900;
+  color: rgba(255, 255, 255, 0.84);
+}
+.attendanceMeterTrack {
+  width: 100%;
+  height: 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+.attendanceMeterFill {
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, rgba(200, 16, 46, 0.88), rgba(255, 213, 64, 0.92));
+  transition: width 500ms ease;
+}
+.eventRow.alive {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.04));
+}
+.inviteSheetBody {
+  display: flex;
+  flex-direction: column;
+}
+.inviteFriendRow {
+  width: 100%;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: white;
+  padding: 12px;
+  text-align: left;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+  cursor: pointer;
+}
+.inviteFriendRow.selected {
+  border-color: rgba(200, 16, 46, 0.56);
+  background: rgba(200, 16, 46, 0.16);
+}
+.inviteMessageInput {
+  min-height: 96px;
+}
+.eventInviteStack {
+  margin-top: 12px;
+}
+.inviteMetaList {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.inviteMetaRow {
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.04);
+  padding: 10px 12px;
+  font-size: 12px;
+  font-weight: 900;
+  color: rgba(255, 255, 255, 0.86);
+}

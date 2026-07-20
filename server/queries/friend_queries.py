@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from datetime import datetime, timezone
 from uuid import uuid4
+import re
 
 try:
-    from ..db import get_connection
+    from ..db import get_collection
     from .privacy_queries import (
         build_privacy_context,
         can_send_event_invite_context,
@@ -18,7 +20,7 @@ try:
         privacy_note_for_profile,
     )
 except ImportError:
-    from db import get_connection
+    from db import get_collection
     from queries.privacy_queries import (
         build_privacy_context,
         can_send_event_invite_context,
@@ -33,8 +35,8 @@ except ImportError:
     )
 
 
-def _placeholders(count: int) -> str:
-    return ",".join("?" for _ in range(count))
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
 
 def _friend_request_block_message(context: dict) -> str:
@@ -44,85 +46,73 @@ def _friend_request_block_message(context: dict) -> str:
     return "This student is not accepting friend requests."
 
 
-def _get_favorite_sets(connection, user_ids: list[str]) -> dict[str, set[str]]:
+def _get_favorite_sets(user_ids: list[str]) -> dict[str, set[str]]:
     if not user_ids:
         return {}
 
-    rows = connection.execute(
-        f"""
-        SELECT user_id, club_id
-        FROM favorites
-        WHERE user_id IN ({_placeholders(len(user_ids))});
-        """,
-        tuple(user_ids),
-    ).fetchall()
-
+    rows = get_collection("favorites").find({"userId": {"$in": user_ids}})
     favorites_by_user: dict[str, set[str]] = defaultdict(set)
     for row in rows:
-        favorites_by_user[row["user_id"]].add(row["club_id"])
+        favorites_by_user[row["userId"]].add(row["clubId"])
     return favorites_by_user
 
 
-def _get_friend_sets(connection, user_ids: list[str]) -> dict[str, set[str]]:
+def _get_friend_sets(user_ids: list[str]) -> dict[str, set[str]]:
     if not user_ids:
         return {}
 
-    rows = connection.execute(
-        f"""
-        SELECT user_id, friend_id
-        FROM friends
-        WHERE user_id IN ({_placeholders(len(user_ids))});
-        """,
-        tuple(user_ids),
-    ).fetchall()
-
+    rows = get_collection("friends").find({"userId": {"$in": user_ids}})
     friends_by_user: dict[str, set[str]] = defaultdict(set)
     for row in rows:
-        friends_by_user[row["user_id"]].add(row["friend_id"])
+        friends_by_user[row["userId"]].add(row["friendId"])
     return friends_by_user
 
 
-def _get_attending_event_ids(connection, user_ids: list[str]) -> dict[str, list[str]]:
+def _get_attending_event_ids(user_ids: list[str]) -> dict[str, list[str]]:
     if not user_ids:
         return {}
 
-    rows = connection.execute(
-        f"""
-        SELECT user_id, event_id
-        FROM event_attendees
-        WHERE user_id IN ({_placeholders(len(user_ids))})
-        ORDER BY user_id ASC, created_at ASC, event_id ASC;
-        """,
-        tuple(user_ids),
-    ).fetchall()
+    rows = list(
+        get_collection("event_attendees")
+        .find({"userId": {"$in": user_ids}})
+        .sort([("userId", 1), ("createdAt", 1), ("eventId", 1)])
+    )
 
     events_by_user: dict[str, list[str]] = defaultdict(list)
     for row in rows:
-        events_by_user[row["user_id"]].append(row["event_id"])
+        events_by_user[row["userId"]].append(row["eventId"])
     return events_by_user
 
 
-def _get_user_profile_map(connection, target_ids: list[str], viewer_id: str | None = None) -> dict[str, dict]:
+def _get_user_profile_map(target_ids: list[str], viewer_id: str | None = None) -> dict[str, dict]:
     if not target_ids:
         return {}
 
-    rows = connection.execute(
-        f"""
-        SELECT id, name, email, program, year, avatar_color, profile_image_url
-        FROM users
-        WHERE id IN ({_placeholders(len(target_ids))});
-        """,
-        tuple(target_ids),
-    ).fetchall()
+    rows = list(
+        get_collection("users").find(
+            {"id": {"$in": target_ids}},
+            {
+                "id": 1,
+                "name": 1,
+                "email": 1,
+                "program": 1,
+                "year": 1,
+                "avatar_color": 1,
+                "avatarColor": 1,
+                "profile_image_url": 1,
+                "profileImageUrl": 1,
+            },
+        )
+    )
 
     comparison_ids = list(dict.fromkeys(([viewer_id] if viewer_id else []) + target_ids))
-    favorite_sets = _get_favorite_sets(connection, comparison_ids)
-    friend_sets = _get_friend_sets(connection, comparison_ids)
-    attending_sets = _get_attending_event_ids(connection, target_ids)
+    favorite_sets = _get_favorite_sets(comparison_ids)
+    friend_sets = _get_friend_sets(comparison_ids)
+    attending_sets = _get_attending_event_ids(target_ids)
 
     viewer_favorites = favorite_sets.get(viewer_id or "", set())
     viewer_friends = friend_sets.get(viewer_id or "", set())
-    privacy_contexts = {target_id: build_privacy_context(connection, viewer_id, target_id) for target_id in target_ids}
+    privacy_contexts = {target_id: build_privacy_context(None, viewer_id, target_id) for target_id in target_ids}
 
     profiles: dict[str, dict] = {}
     for row in rows:
@@ -137,11 +127,11 @@ def _get_user_profile_map(connection, target_ids: list[str], viewer_id: str | No
         profiles[target_id] = {
             "id": target_id,
             "name": row["name"],
-            "email": row["email"] if visible_profile else None,
-            "program": row["program"] if visible_profile else None,
-            "year": row["year"] if visible_profile else None,
-            "avatarColor": row["avatar_color"],
-            "profileImageUrl": row["profile_image_url"],
+            "email": row.get("email") if visible_profile else None,
+            "program": row.get("program") if visible_profile else None,
+            "year": row.get("year") if visible_profile else None,
+            "avatarColor": row.get("avatarColor") or row.get("avatar_color"),
+            "profileImageUrl": row.get("profileImageUrl") or row.get("profile_image_url"),
             "attendingEventIds": attending_sets.get(target_id, []) if visible_attendance else [],
             "sharedClubCount": len(viewer_favorites & target_favorites) if viewer_id and visible_clubs else 0,
             "mutualFriendsCount": len((viewer_friends & target_friends) - {viewer_id}) if viewer_id else 0,
@@ -158,101 +148,80 @@ def _get_user_profile_map(connection, target_ids: list[str], viewer_id: str | No
     return profiles
 
 
-def _get_pending_request_maps(connection, user_id: str, target_ids: list[str]) -> tuple[dict[str, str], dict[str, str]]:
+def _get_pending_request_maps(user_id: str, target_ids: list[str]) -> tuple[dict[str, str], dict[str, str]]:
     if not target_ids:
         return {}, {}
 
-    params = (user_id, *target_ids, user_id, *target_ids)
-    rows = connection.execute(
-        f"""
-        SELECT id, sender_user_id, receiver_user_id
-        FROM friend_requests
-        WHERE status = 'pending'
-          AND (
-            (sender_user_id = ? AND receiver_user_id IN ({_placeholders(len(target_ids))}))
-            OR
-            (receiver_user_id = ? AND sender_user_id IN ({_placeholders(len(target_ids))}))
-          );
-        """,
-        params,
-    ).fetchall()
+    rows = get_collection("friend_requests").find(
+        {
+            "status": "pending",
+            "$or": [
+                {"senderUserId": user_id, "receiverUserId": {"$in": target_ids}},
+                {"receiverUserId": user_id, "senderUserId": {"$in": target_ids}},
+            ],
+        }
+    )
 
     outgoing: dict[str, str] = {}
     incoming: dict[str, str] = {}
     for row in rows:
-        if row["sender_user_id"] == user_id:
-            outgoing[row["receiver_user_id"]] = row["id"]
+        sender = row.get("senderUserId") or row.get("sender_user_id")
+        receiver = row.get("receiverUserId") or row.get("receiver_user_id")
+        if sender == user_id:
+            outgoing[receiver] = row["id"]
         else:
-            incoming[row["sender_user_id"]] = row["id"]
+            incoming[sender] = row["id"]
     return outgoing, incoming
 
 
 def get_friends_for_user(user_id: str) -> list[dict]:
-    with get_connection() as connection:
-        rows = connection.execute(
-            """
-            SELECT u.id
-            FROM friends f
-            JOIN users u ON u.id = f.friend_id
-            WHERE f.user_id = ?
-            ORDER BY u.name ASC;
-            """,
-            (user_id,),
-        ).fetchall()
-        target_ids = [row["id"] for row in rows]
-        profiles = _get_user_profile_map(connection, target_ids, viewer_id=user_id)
-
+    friend_links = list(get_collection("friends").find({"userId": user_id}))
+    friend_ids = [link["friendId"] for link in friend_links if link.get("friendId")]
+    users = {
+        user["id"]: user
+        for user in get_collection("users").find({"id": {"$in": friend_ids}}, {"id": 1, "name": 1})
+    }
+    target_ids = sorted(friend_ids, key=lambda fid: (users.get(fid, {}).get("name") or "").lower())
+    profiles = _get_user_profile_map(target_ids, viewer_id=user_id)
     return [profiles[target_id] for target_id in target_ids if target_id in profiles]
 
 
 def are_friends(user_id: str, other_user_id: str) -> bool:
-    with get_connection() as connection:
-        row = connection.execute(
-            """
-            SELECT 1
-            FROM friends
-            WHERE user_id = ? AND friend_id = ?;
-            """,
-            (user_id, other_user_id),
-        ).fetchone()
-    return row is not None
+    return (
+        get_collection("friends").find_one({"userId": user_id, "friendId": other_user_id}) is not None
+    )
 
 
 def search_users_for_friendship(user_id: str, query: str, limit: int = 8) -> list[dict]:
     normalized_query = query.strip().lower()
-    with get_connection() as connection:
-        if normalized_query:
-            like_value = f"%{normalized_query}%"
-            rows = connection.execute(
-                """
-                SELECT id
-                FROM users
-                WHERE id <> ?
-                  AND (
-                    lower(name) LIKE ?
-                    OR lower(COALESCE(email, '')) LIKE ?
-                  )
-                ORDER BY name ASC
-                LIMIT ?;
-                """,
-                (user_id, like_value, like_value, limit * 3),
-            ).fetchall()
-        else:
-            rows = connection.execute(
-                """
-                SELECT id
-                FROM users
-                WHERE id <> ?
-                ORDER BY is_friend_profile ASC, name ASC
-                LIMIT ?;
-                """,
-                (user_id, limit * 3),
-            ).fetchall()
+    users = get_collection("users")
 
-        target_ids = [row["id"] for row in rows]
-        profiles = _get_user_profile_map(connection, target_ids, viewer_id=user_id)
-        friend_ids = _get_friend_sets(connection, [user_id]).get(user_id, set())
-        outgoing_requests, incoming_requests = _get_pending_request_maps(connection, user_id, target_ids)
+    if normalized_query:
+        pattern = re.compile(re.escape(normalized_query), re.IGNORECASE)
+        rows = list(
+            users.find(
+                {
+                    "id": {"$ne": user_id},
+                    "$or": [
+                        {"name": {"$regex": pattern}},
+                        {"email": {"$regex": pattern}},
+                    ],
+                }
+            )
+            .sort("name", 1)
+            .limit(limit * 3)
+        )
+    else:
+        rows = list(
+            users.find({"id": {"$ne": user_id}})
+            .sort([("is_friend_profile", 1), ("name", 1)])
+            .limit(limit * 3)
+        )
+
+    target_ids = [row["id"] for row in rows]
+    profiles = _get_user_profile_map(target_ids, viewer_id=user_id)
+    friend_ids = _get_friend_sets([user_id]).get(user_id, set())
+    outgoing_requests, incoming_requests = _get_pending_request_maps(user_id, target_ids)
 
     results: list[dict] = []
     for target_id in target_ids:
@@ -287,61 +256,44 @@ def create_friend_request(sender_user_id: str, receiver_user_id: str) -> dict:
     if sender_user_id == receiver_user_id:
         raise ValueError("You cannot send a friend request to yourself.")
 
-    with get_connection() as connection:
-        receiver = connection.execute(
-            "SELECT id FROM users WHERE id = ?;",
-            (receiver_user_id,),
-        ).fetchone()
-        if receiver is None:
-            raise LookupError("User not found.")
+    if get_collection("users").find_one({"id": receiver_user_id}) is None:
+        raise LookupError("User not found.")
 
-        existing_friendship = connection.execute(
-            """
-            SELECT 1
-            FROM friends
-            WHERE user_id = ? AND friend_id = ?;
-            """,
-            (sender_user_id, receiver_user_id),
-        ).fetchone()
-        if existing_friendship is not None:
-            raise ValueError("You are already friends with this student.")
+    if get_collection("friends").find_one({"userId": sender_user_id, "friendId": receiver_user_id}) is not None:
+        raise ValueError("You are already friends with this student.")
 
-        privacy_context = build_privacy_context(connection, sender_user_id, receiver_user_id)
-        if not can_send_friend_request_context(privacy_context):
-            raise PermissionError(_friend_request_block_message(privacy_context))
+    privacy_context = build_privacy_context(None, sender_user_id, receiver_user_id)
+    if not can_send_friend_request_context(privacy_context):
+        raise PermissionError(_friend_request_block_message(privacy_context))
 
-        existing_request = connection.execute(
-            """
-            SELECT id, sender_user_id, receiver_user_id
-            FROM friend_requests
-            WHERE status = 'pending'
-              AND (
-                (sender_user_id = ? AND receiver_user_id = ?)
-                OR
-                (sender_user_id = ? AND receiver_user_id = ?)
-              )
-            ORDER BY created_at DESC
-            LIMIT 1;
-            """,
-            (sender_user_id, receiver_user_id, receiver_user_id, sender_user_id),
-        ).fetchone()
-        if existing_request is not None:
-            if existing_request["sender_user_id"] == sender_user_id:
-                raise ValueError("Friend request already sent.")
-            raise ValueError("This student has already sent you a friend request.")
+    existing_request = get_collection("friend_requests").find_one(
+        {
+            "status": "pending",
+            "$or": [
+                {"senderUserId": sender_user_id, "receiverUserId": receiver_user_id},
+                {"senderUserId": receiver_user_id, "receiverUserId": sender_user_id},
+            ],
+        },
+        sort=[("createdAt", -1)],
+    )
+    if existing_request is not None:
+        sender = existing_request.get("senderUserId") or existing_request.get("sender_user_id")
+        if sender == sender_user_id:
+            raise ValueError("Friend request already sent.")
+        raise ValueError("This student has already sent you a friend request.")
 
-        request_id = f"fr_{uuid4().hex[:12]}"
-        connection.execute(
-            """
-            INSERT INTO friend_requests (id, sender_user_id, receiver_user_id, status)
-            VALUES (?, ?, ?, 'pending');
-            """,
-            (request_id, sender_user_id, receiver_user_id),
-        )
-        connection.commit()
+    request_id = f"fr_{uuid4().hex[:12]}"
+    get_collection("friend_requests").insert_one(
+        {
+            "id": request_id,
+            "senderUserId": sender_user_id,
+            "receiverUserId": receiver_user_id,
+            "status": "pending",
+            "createdAt": _now_iso(),
+        }
+    )
 
-        profile = _get_user_profile_map(connection, [receiver_user_id], viewer_id=sender_user_id).get(receiver_user_id)
-
+    profile = _get_user_profile_map([receiver_user_id], viewer_id=sender_user_id).get(receiver_user_id)
     return {
         "id": request_id,
         "status": "pending",
@@ -351,86 +303,66 @@ def create_friend_request(sender_user_id: str, receiver_user_id: str) -> dict:
 
 
 def get_pending_friend_requests(user_id: str) -> dict[str, list[dict]]:
-    with get_connection() as connection:
-        incoming_rows = connection.execute(
-            """
-            SELECT id, sender_user_id, receiver_user_id, status, created_at
-            FROM friend_requests
-            WHERE receiver_user_id = ? AND status = 'pending'
-            ORDER BY created_at DESC;
-            """,
-            (user_id,),
-        ).fetchall()
-        outgoing_rows = connection.execute(
-            """
-            SELECT id, sender_user_id, receiver_user_id, status, created_at
-            FROM friend_requests
-            WHERE sender_user_id = ? AND status = 'pending'
-            ORDER BY created_at DESC;
-            """,
-            (user_id,),
-        ).fetchall()
+    requests = get_collection("friend_requests")
+    incoming_rows = list(
+        requests.find({"receiverUserId": user_id, "status": "pending"}).sort([("createdAt", -1)])
+    )
+    outgoing_rows = list(
+        requests.find({"senderUserId": user_id, "status": "pending"}).sort([("createdAt", -1)])
+    )
 
-        target_ids = [row["sender_user_id"] for row in incoming_rows]
-        target_ids.extend(row["receiver_user_id"] for row in outgoing_rows)
-        profiles = _get_user_profile_map(connection, list(dict.fromkeys(target_ids)), viewer_id=user_id)
+    target_ids = [row.get("senderUserId") or row.get("sender_user_id") for row in incoming_rows]
+    target_ids.extend(row.get("receiverUserId") or row.get("receiver_user_id") for row in outgoing_rows)
+    profiles = _get_user_profile_map(list(dict.fromkeys(target_ids)), viewer_id=user_id)
 
     def _serialize(row, other_user_id: str, direction: str) -> dict:
         return {
             "id": row["id"],
-            "senderUserId": row["sender_user_id"],
-            "receiverUserId": row["receiver_user_id"],
+            "senderUserId": row.get("senderUserId") or row.get("sender_user_id"),
+            "receiverUserId": row.get("receiverUserId") or row.get("receiver_user_id"),
             "status": row["status"],
-            "createdAt": row["created_at"],
+            "createdAt": row.get("createdAt") or row.get("created_at"),
             "direction": direction,
             "user": profiles.get(other_user_id),
         }
 
     return {
-        "incoming": [_serialize(row, row["sender_user_id"], "incoming") for row in incoming_rows],
-        "outgoing": [_serialize(row, row["receiver_user_id"], "outgoing") for row in outgoing_rows],
+        "incoming": [
+            _serialize(row, row.get("senderUserId") or row.get("sender_user_id"), "incoming")
+            for row in incoming_rows
+        ],
+        "outgoing": [
+            _serialize(row, row.get("receiverUserId") or row.get("receiver_user_id"), "outgoing")
+            for row in outgoing_rows
+        ],
     }
 
 
 def respond_to_friend_request(user_id: str, request_id: str, *, accept: bool) -> dict | None:
-    with get_connection() as connection:
-        row = connection.execute(
-            """
-            SELECT id, sender_user_id, receiver_user_id, status
-            FROM friend_requests
-            WHERE id = ?;
-            """,
-            (request_id,),
-        ).fetchone()
-        if row is None:
-            return None
-        if row["receiver_user_id"] != user_id:
-            raise PermissionError("You cannot respond to this friend request.")
-        if row["status"] != "pending":
-            raise ValueError("This friend request has already been handled.")
+    requests = get_collection("friend_requests")
+    row = requests.find_one({"id": request_id})
+    if row is None:
+        return None
 
-        new_status = "accepted" if accept else "declined"
-        connection.execute(
-            """
-            UPDATE friend_requests
-            SET status = ?
-            WHERE id = ?;
-            """,
-            (new_status, request_id),
-        )
+    receiver = row.get("receiverUserId") or row.get("receiver_user_id")
+    sender = row.get("senderUserId") or row.get("sender_user_id")
+    if receiver != user_id:
+        raise PermissionError("You cannot respond to this friend request.")
+    if row["status"] != "pending":
+        raise ValueError("This friend request has already been handled.")
 
-        if accept:
-            connection.execute(
-                """
-                INSERT OR IGNORE INTO friends (user_id, friend_id)
-                VALUES (?, ?), (?, ?);
-                """,
-                (row["sender_user_id"], row["receiver_user_id"], row["receiver_user_id"], row["sender_user_id"]),
-            )
+    new_status = "accepted" if accept else "declined"
+    requests.update_one({"id": request_id}, {"$set": {"status": new_status}})
 
-        connection.commit()
-        profile = _get_user_profile_map(connection, [row["sender_user_id"]], viewer_id=user_id).get(row["sender_user_id"])
+    if accept:
+        friends = get_collection("friends")
+        now = _now_iso()
+        if friends.find_one({"userId": sender, "friendId": receiver}) is None:
+            friends.insert_one({"userId": sender, "friendId": receiver, "createdAt": now})
+        if friends.find_one({"userId": receiver, "friendId": sender}) is None:
+            friends.insert_one({"userId": receiver, "friendId": sender, "createdAt": now})
 
+    profile = _get_user_profile_map([sender], viewer_id=user_id).get(sender)
     return {
         "id": row["id"],
         "status": new_status,
@@ -439,52 +371,46 @@ def respond_to_friend_request(user_id: str, request_id: str, *, accept: bool) ->
 
 
 def remove_friend(user_id: str, friend_id: str) -> bool:
-    with get_connection() as connection:
-        existing = connection.execute(
-            """
-            SELECT 1
-            FROM friends
-            WHERE user_id = ? AND friend_id = ?;
-            """,
-            (user_id, friend_id),
-        ).fetchone()
-        if existing is None:
-            return False
+    friends = get_collection("friends")
+    existing = friends.find_one({"userId": user_id, "friendId": friend_id})
+    if existing is None:
+        return False
 
-        connection.execute(
-            """
-            DELETE FROM friends
-            WHERE (user_id = ? AND friend_id = ?)
-               OR (user_id = ? AND friend_id = ?);
-            """,
-            (user_id, friend_id, friend_id, user_id),
-        )
-        connection.commit()
+    friends.delete_many(
+        {
+            "$or": [
+                {"userId": user_id, "friendId": friend_id},
+                {"userId": friend_id, "friendId": user_id},
+            ]
+        }
+    )
     return True
 
 
 def get_friends_going_to_event(user_id: str, event_id: str) -> list[dict] | None:
-    with get_connection() as connection:
-        event_exists = connection.execute(
-            "SELECT id FROM events WHERE id = ? AND COALESCE(status, 'active') = 'active';",
-            (event_id,),
-        ).fetchone()
-        if event_exists is None:
-            return None
+    event = get_collection("events").find_one({"id": event_id})
+    if event is None:
+        return None
+    status = event.get("status") or "active"
+    if status != "active":
+        return None
 
-        rows = connection.execute(
-            """
-            SELECT u.id
-            FROM event_attendees ea
-            JOIN friends f ON f.friend_id = ea.user_id
-            JOIN users u ON u.id = ea.user_id
-            WHERE f.user_id = ? AND ea.event_id = ?
-            ORDER BY u.name ASC;
-            """,
-            (user_id, event_id),
-        ).fetchall()
-        target_ids = [row["id"] for row in rows]
-        profiles = _get_user_profile_map(connection, target_ids, viewer_id=user_id)
+    friend_ids = {
+        link["friendId"]
+        for link in get_collection("friends").find({"userId": user_id})
+        if link.get("friendId")
+    }
+    attendee_ids = {
+        row["userId"]
+        for row in get_collection("event_attendees").find({"eventId": event_id})
+        if row.get("userId") in friend_ids
+    }
+    users = {
+        user["id"]: user
+        for user in get_collection("users").find({"id": {"$in": list(attendee_ids)}}, {"id": 1, "name": 1})
+    }
+    target_ids = sorted(attendee_ids, key=lambda fid: (users.get(fid, {}).get("name") or "").lower())
+    profiles = _get_user_profile_map(target_ids, viewer_id=user_id)
 
     return [
         profiles[target_id]
@@ -494,34 +420,60 @@ def get_friends_going_to_event(user_id: str, event_id: str) -> list[dict] | None
 
 
 def get_friend_events_feed(user_id: str) -> list[dict]:
-    with get_connection() as connection:
-        rows = connection.execute(
-            """
-            SELECT
-                e.id AS event_id,
-                e.title,
-                e.club_id,
-                c.name AS club_name,
-                e.building_id,
-                e.floor,
-                e.room,
-                e.start_time,
-                e.end_time,
-                u.id AS friend_id
-            FROM event_attendees ea
-            JOIN friends f ON f.friend_id = ea.user_id
-            JOIN users u ON u.id = ea.user_id
-            JOIN events e ON e.id = ea.event_id
-            JOIN clubs c ON c.id = e.club_id
-            WHERE f.user_id = ?
-              AND COALESCE(e.status, 'active') = 'active'
-            ORDER BY e.start_time ASC, u.name ASC;
-            """,
-            (user_id,),
-        ).fetchall()
+    friend_ids = [
+        link["friendId"]
+        for link in get_collection("friends").find({"userId": user_id})
+        if link.get("friendId")
+    ]
+    if not friend_ids:
+        return []
 
-        friend_ids = list(dict.fromkeys(row["friend_id"] for row in rows))
-        profiles = _get_user_profile_map(connection, friend_ids, viewer_id=user_id)
+    attendance_rows = list(
+        get_collection("event_attendees").find({"userId": {"$in": friend_ids}})
+    )
+    event_ids = list({row["eventId"] for row in attendance_rows if row.get("eventId")})
+    events = {
+        event["id"]: event
+        for event in get_collection("events").find({"id": {"$in": event_ids}})
+        if (event.get("status") or "active") == "active"
+    }
+    club_ids = list({event.get("clubId") or event.get("club_id") for event in events.values() if event})
+    clubs = {
+        club["id"]: club
+        for club in get_collection("clubs").find({"id": {"$in": [cid for cid in club_ids if cid]}})
+    }
+    users = {
+        user["id"]: user
+        for user in get_collection("users").find({"id": {"$in": friend_ids}}, {"id": 1, "name": 1})
+    }
+
+    rows = []
+    for attendance in attendance_rows:
+        event = events.get(attendance.get("eventId"))
+        if event is None:
+            continue
+        friend_id = attendance["userId"]
+        club_id = event.get("clubId") or event.get("club_id")
+        club = clubs.get(club_id, {})
+        rows.append(
+            {
+                "event_id": event["id"],
+                "title": event.get("title"),
+                "club_id": club_id,
+                "club_name": club.get("name"),
+                "building_id": event.get("building") or event.get("building_id"),
+                "floor": event.get("floor"),
+                "room": event.get("room"),
+                "start_time": event.get("startTime") or event.get("start_time"),
+                "end_time": event.get("endTime") or event.get("end_time"),
+                "friend_id": friend_id,
+                "friend_name": users.get(friend_id, {}).get("name") or "",
+            }
+        )
+
+    rows.sort(key=lambda row: (row.get("start_time") or "", row.get("friend_name") or ""))
+    unique_friend_ids = list(dict.fromkeys(row["friend_id"] for row in rows))
+    profiles = _get_user_profile_map(unique_friend_ids, viewer_id=user_id)
 
     by_event: dict[str, dict] = {}
     for row in rows:

@@ -5,35 +5,43 @@
 ```text
 server/
   app.py
-  extensions.py
-  models.py
-  routes.py
+  config.py
+  blueprints/          # domain API blueprints (preferred)
+  queries/
+  routes.py            # thin compatibility shim
   seed.py
   temp_data.py
   mock_data.py
   requirements.txt
 ```
 
+For how to add new domains, see [EXTENDING.md](EXTENDING.md).
+
 ## Database
 
-- Engine: SQLite
-- ORM: Flask + SQLAlchemy
-- Database file:
-  - `server/instance/clubfinder.sqlite3`
-- Temporary seed data:
-  - `server/temp_data.py`
+- Engine: **MongoDB Atlas** (via `MONGODB_URI`)
+- Driver: `pymongo`
+- Local/tests without Atlas: `mongomock` when `MONGODB_URI` is unset or `MONGODB_USE_MOCK=1`
+- Database name: `MONGODB_DB_NAME` (default `clubfinder`)
 
-## Tables
+SQLite files under `server/instance/` and `DB_management/schema.sql` are legacy reference only.
+
+## Collections (replaces former SQL tables)
 
 - `buildings`
 - `clubs`
-- `events`
-- `event_tags`
+- `events` (tags embedded)
 - `users`
-- `friends`
+- `friends` / `friend_requests`
 - `favorites`
 - `event_attendees`
 - `schedule_classes`
+- `club_memberships`
+- `event_invites`
+- `notifications`
+- `conversations` / `messages`
+- `user_privacy_settings`
+- `user_interests`
 
 ## API routes
 

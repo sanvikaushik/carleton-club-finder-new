@@ -1,57 +1,78 @@
 from __future__ import annotations
 
-import uuid
+from datetime import datetime, timezone
+from uuid import uuid4
 
 try:
-    from ..db import get_connection
+    from ..db import get_collection
 except ImportError:
-    from db import get_connection
+    from db import get_collection
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
 
 
 def get_auth_user_by_email(email: str) -> dict | None:
-    with get_connection() as connection:
-        row = connection.execute(
-            """
-            SELECT id, name, email, password_hash, program, year, onboarding_completed, profile_image_url, created_at
-            FROM users
-            WHERE lower(email) = lower(?);
-            """,
-            (email,),
-        ).fetchone()
-    return dict(row) if row else None
+    import re
+
+    doc = get_collection("users").find_one({"email": email.lower()})
+    if doc is None:
+        doc = get_collection("users").find_one({"email": {"$regex": f"^{re.escape(email)}$", "$options": "i"}})
+    return _auth_doc(doc) if doc else None
 
 
 def get_auth_user_by_id(user_id: str) -> dict | None:
-    with get_connection() as connection:
-        row = connection.execute(
-            """
-            SELECT id, name, email, password_hash, program, year, onboarding_completed, profile_image_url, created_at
-            FROM users
-            WHERE id = ?;
-            """,
-            (user_id,),
-        ).fetchone()
-    return dict(row) if row else None
+    doc = get_collection("users").find_one({"id": user_id})
+    return _auth_doc(doc) if doc else None
+
+
+def _auth_doc(doc: dict) -> dict:
+    return {
+        "id": doc["id"],
+        "name": doc["name"],
+        "email": doc.get("email"),
+        "password_hash": doc.get("password_hash"),
+        "program": doc.get("program"),
+        "year": doc.get("year"),
+        "onboarding_completed": int(bool(doc.get("onboarding_completed", True))),
+        "profile_image_url": doc.get("profile_image_url"),
+        "created_at": doc.get("created_at") or "",
+    }
 
 
 def create_auth_user(*, full_name: str, email: str, password_hash: str, program: str | None, year: str | None) -> dict:
-    user_id = f"user-{uuid.uuid4().hex[:12]}"
-    with get_connection() as connection:
-        connection.execute(
-            """
-            INSERT INTO users (id, name, email, password_hash, program, year, onboarding_completed, is_friend_profile)
-            VALUES (?, ?, ?, ?, ?, ?, 0, 0);
-            """,
-            (user_id, full_name, email.lower(), password_hash, program, year),
-        )
-        connection.commit()
+    user_id = f"user-{uuid4().hex[:12]}"
+    created_at = _now()
+    get_collection("users").insert_one(
+        {
+            "id": user_id,
+            "name": full_name,
+            "email": email.lower(),
+            "password_hash": password_hash,
+            "program": program,
+            "year": year,
+            "onboarding_completed": 0,
+            "profile_image_url": None,
+            "avatar_color": None,
+            "is_friend_profile": 0,
+            "created_at": created_at,
+        }
+    )
+    try:
+        from .privacy_queries import ensure_user_privacy_settings
+    except ImportError:
+        from queries.privacy_queries import ensure_user_privacy_settings
 
-        row = connection.execute(
-            """
-            SELECT id, name, email, program, year, onboarding_completed, profile_image_url, created_at
-            FROM users
-            WHERE id = ?;
-            """,
-            (user_id,),
-        ).fetchone()
-    return dict(row)
+    ensure_user_privacy_settings(None, user_id)
+
+    return {
+        "id": user_id,
+        "name": full_name,
+        "email": email.lower(),
+        "program": program,
+        "year": year,
+        "onboarding_completed": 0,
+        "profile_image_url": None,
+        "created_at": created_at,
+    }

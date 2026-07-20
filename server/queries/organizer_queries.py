@@ -1,78 +1,62 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from uuid import uuid4
 
 try:
-    from ..db import get_connection
+    from ..db import get_collection
 except ImportError:
-    from db import get_connection
+    from db import get_collection
 
 
 ROLE_PRIORITY = {"member": 0, "admin": 1, "owner": 2}
 EVENT_MANAGER_ROLES = {"owner", "admin"}
 
 
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
 def upsert_club_membership(user_id: str, club_id: str, role: str) -> dict:
     normalized_role = role if role in ROLE_PRIORITY else "member"
-    with get_connection() as connection:
-        existing = connection.execute(
-            """
-            SELECT id, role
-            FROM club_memberships
-            WHERE user_id = ? AND club_id = ?;
-            """,
-            (user_id, club_id),
-        ).fetchone()
+    memberships = get_collection("club_memberships")
+    existing = memberships.find_one({"userId": user_id, "clubId": club_id})
 
-        if existing is None:
-            membership_id = f"cm_{uuid4().hex[:12]}"
-            connection.execute(
-                """
-                INSERT INTO club_memberships (id, user_id, club_id, role)
-                VALUES (?, ?, ?, ?);
-                """,
-                (membership_id, user_id, club_id, normalized_role),
-            )
-        else:
-            membership_id = existing["id"]
-            upgraded_role = normalized_role
-            if ROLE_PRIORITY.get(existing["role"], 0) > ROLE_PRIORITY.get(normalized_role, 0):
-                upgraded_role = existing["role"]
-            connection.execute(
-                """
-                UPDATE club_memberships
-                SET role = ?
-                WHERE id = ?;
-                """,
-                (upgraded_role, membership_id),
-            )
-        connection.commit()
+    if existing is None:
+        membership_id = f"cm_{uuid4().hex[:12]}"
+        memberships.insert_one(
+            {
+                "id": membership_id,
+                "userId": user_id,
+                "clubId": club_id,
+                "role": normalized_role,
+                "createdAt": _now_iso(),
+            }
+        )
+    else:
+        membership_id = existing["id"]
+        upgraded_role = normalized_role
+        if ROLE_PRIORITY.get(existing.get("role"), 0) > ROLE_PRIORITY.get(normalized_role, 0):
+            upgraded_role = existing["role"]
+        memberships.update_one({"id": membership_id}, {"$set": {"role": upgraded_role}})
 
-        row = connection.execute(
-            """
-            SELECT id, user_id, club_id, role, created_at
-            FROM club_memberships
-            WHERE user_id = ? AND club_id = ?;
-            """,
-            (user_id, club_id),
-        ).fetchone()
-
-    return dict(row) if row else {}
+    row = memberships.find_one({"userId": user_id, "clubId": club_id})
+    if not row:
+        return {}
+    return {
+        "id": row["id"],
+        "user_id": row.get("userId") or row.get("user_id"),
+        "club_id": row.get("clubId") or row.get("club_id"),
+        "role": row["role"],
+        "created_at": row.get("createdAt") or row.get("created_at"),
+    }
 
 
 def get_membership_role(user_id: str | None, club_id: str) -> str | None:
     if not user_id:
         return None
 
-    with get_connection() as connection:
-        row = connection.execute(
-            """
-            SELECT role
-            FROM club_memberships
-            WHERE user_id = ? AND club_id = ?;
-            """,
-            (user_id, club_id),
-        ).fetchone()
+    row = get_collection("club_memberships").find_one({"userId": user_id, "clubId": club_id})
     return row["role"] if row else None
 
 
@@ -87,71 +71,79 @@ def can_edit_club(user_id: str | None, club_id: str) -> bool:
 
 
 def list_club_memberships(club_id: str) -> list[dict]:
-    with get_connection() as connection:
-        rows = connection.execute(
-            """
-            SELECT
-                cm.id,
-                cm.user_id,
-                cm.club_id,
-                cm.role,
-                cm.created_at,
-                u.name,
-                u.email,
-                u.program,
-                u.year
-            FROM club_memberships cm
-            JOIN users u ON u.id = cm.user_id
-            WHERE cm.club_id = ?
-            ORDER BY
-                CASE cm.role
-                    WHEN 'owner' THEN 0
-                    WHEN 'admin' THEN 1
-                    ELSE 2
-                END,
-                u.name ASC;
-            """,
-            (club_id,),
-        ).fetchall()
-    return [dict(row) for row in rows]
+    memberships = list(get_collection("club_memberships").find({"clubId": club_id}))
+    user_ids = [m.get("userId") or m.get("user_id") for m in memberships]
+    users_by_id = {
+        u["id"]: u
+        for u in get_collection("users").find({"id": {"$in": [uid for uid in user_ids if uid]}})
+    }
+
+    role_rank = {"owner": 0, "admin": 1}
+
+    def sort_key(membership: dict) -> tuple:
+        user = users_by_id.get(membership.get("userId") or membership.get("user_id"), {})
+        name = membership.get("name") or user.get("name") or ""
+        return (role_rank.get(membership.get("role"), 2), name.lower())
+
+    results = []
+    for membership in sorted(memberships, key=sort_key):
+        user_id = membership.get("userId") or membership.get("user_id")
+        user = users_by_id.get(user_id, {})
+        results.append(
+            {
+                "id": membership["id"],
+                "user_id": user_id,
+                "club_id": membership.get("clubId") or membership.get("club_id"),
+                "role": membership["role"],
+                "created_at": membership.get("createdAt") or membership.get("created_at"),
+                "name": membership.get("name") or user.get("name"),
+                "email": membership.get("email") or user.get("email"),
+                "program": membership.get("program") or user.get("program"),
+                "year": membership.get("year") or user.get("year"),
+            }
+        )
+    return results
 
 
 def get_managed_clubs_for_user(user_id: str) -> list[dict]:
-    with get_connection() as connection:
-        rows = connection.execute(
-            """
-            SELECT
-                c.id,
-                c.name,
-                c.category,
-                c.description,
-                c.meeting_location,
-                c.contact_email,
-                c.social_link,
-                c.image_url,
-                c.created_at,
-                cm.role,
-                COUNT(DISTINCT f.user_id) AS follower_count,
-                COUNT(DISTINCT CASE WHEN e.status = 'active' THEN e.id END) AS active_event_count
-            FROM club_memberships cm
-            JOIN clubs c ON c.id = cm.club_id
-            LEFT JOIN favorites f ON f.club_id = c.id
-            LEFT JOIN events e ON e.club_id = c.id
-            WHERE cm.user_id = ?
-              AND cm.role IN ('owner', 'admin')
-            GROUP BY
-                c.id,
-                c.name,
-                c.category,
-                c.description,
-                c.meeting_location,
-                c.contact_email,
-                c.social_link,
-                c.image_url,
-                c.created_at,
-                cm.role
-            ORDER BY c.name ASC;
-            """,
-            (user_id,),
-        ).fetchall()
-    return [dict(row) for row in rows]
+    memberships = list(
+        get_collection("club_memberships").find(
+            {"userId": user_id, "role": {"$in": ["owner", "admin"]}}
+        )
+    )
+    if not memberships:
+        return []
+
+    club_ids = [m["clubId"] for m in memberships if m.get("clubId")]
+    role_by_club = {m["clubId"]: m["role"] for m in memberships if m.get("clubId")}
+    clubs = list(get_collection("clubs").find({"id": {"$in": club_ids}}))
+
+    results = []
+    for club in clubs:
+        club_id = club["id"]
+        follower_count = get_collection("favorites").count_documents({"clubId": club_id})
+        active_event_count = get_collection("events").count_documents(
+            {
+                "clubId": club_id,
+                "$or": [{"status": "active"}, {"status": None}, {"status": {"$exists": False}}],
+            }
+        )
+        results.append(
+            {
+                "id": club_id,
+                "name": club.get("name"),
+                "category": club.get("category"),
+                "description": club.get("description"),
+                "meeting_location": club.get("meetingLocation") or club.get("meeting_location"),
+                "contact_email": club.get("contactEmail") or club.get("contact_email"),
+                "social_link": club.get("socialLink") or club.get("social_link"),
+                "image_url": club.get("imageUrl") or club.get("image_url"),
+                "created_at": club.get("createdAt") or club.get("created_at"),
+                "role": role_by_club.get(club_id),
+                "follower_count": follower_count,
+                "active_event_count": active_event_count,
+            }
+        )
+
+    results.sort(key=lambda item: (item.get("name") or "").lower())
+    return results

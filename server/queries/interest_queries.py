@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from uuid import uuid4
 
 try:
-    from ..db import get_connection
+    from ..db import get_collection
 except ImportError:
-    from db import get_connection
+    from db import get_collection
 
 
 INTEREST_OPTIONS = [
@@ -25,7 +26,7 @@ INTEREST_KEYWORDS = {
     "Tech": {"tech", "ai", "coding", "computer", "engineering", "robotics", "data"},
     "Entrepreneurship": {"startup", "entrepreneurship", "business", "innovation", "career"},
     "Cultural": {"culture", "cultural", "community", "language", "global"},
-    "Gaming": {"gaming", "games", "esports", "board", "tabletop"},
+    "Gaming": {"gaming", "game", "esports", "board", "tabletop"},
     "Sports": {"sports", "fitness", "soccer", "basketball", "hockey", "wellness"},
     "Academic": {"academic", "research", "study", "learning", "science", "math"},
     "Arts": {"art", "arts", "design", "creative", "writing", "theatre", "film"},
@@ -44,17 +45,10 @@ def get_interest_keywords() -> dict[str, set[str]]:
 
 
 def get_user_interest_names(user_id: str) -> list[str]:
-    with get_connection() as connection:
-        rows = connection.execute(
-            """
-            SELECT interest_name
-            FROM user_interests
-            WHERE user_id = ?
-            ORDER BY created_at ASC, interest_name ASC;
-            """,
-            (user_id,),
-        ).fetchall()
-    return [row["interest_name"] for row in rows]
+    rows = list(
+        get_collection("user_interests").find({"userId": user_id}).sort([("createdAt", 1), ("interestName", 1)])
+    )
+    return [row["interestName"] for row in rows]
 
 
 def replace_user_interests(user_id: str, interest_names: list[str]) -> list[str]:
@@ -67,35 +61,26 @@ def replace_user_interests(user_id: str, interest_names: list[str]) -> list[str]
         seen.add(interest_name)
         normalized.append(interest_name)
 
-    with get_connection() as connection:
-        connection.execute(
-            """
-            DELETE FROM user_interests
-            WHERE user_id = ?;
-            """,
-            (user_id,),
+    interests = get_collection("user_interests")
+    interests.delete_many({"userId": user_id})
+    now = datetime.now(timezone.utc).isoformat()
+    if normalized:
+        interests.insert_many(
+            [
+                {
+                    "id": f"ui_{uuid4().hex[:12]}",
+                    "userId": user_id,
+                    "interestName": name,
+                    "createdAt": now,
+                }
+                for name in normalized
+            ]
         )
-        for interest_name in normalized:
-            connection.execute(
-                """
-                INSERT INTO user_interests (id, user_id, interest_name)
-                VALUES (?, ?, ?);
-                """,
-                (f"ui_{uuid4().hex[:12]}", user_id, interest_name),
-            )
-        connection.commit()
-
     return normalized
 
 
 def set_onboarding_completed(user_id: str, completed: bool) -> None:
-    with get_connection() as connection:
-        connection.execute(
-            """
-            UPDATE users
-            SET onboarding_completed = ?
-            WHERE id = ?;
-            """,
-            (1 if completed else 0, user_id),
-        )
-        connection.commit()
+    get_collection("users").update_one(
+        {"id": user_id},
+        {"$set": {"onboarding_completed": 1 if completed else 0}},
+    )

@@ -3,7 +3,6 @@ from __future__ import annotations
 from datetime import datetime
 
 try:
-    from ..db import get_connection
     from .building_queries import get_all_buildings
     from .club_queries import get_all_clubs
     from .event_queries import get_all_events
@@ -11,7 +10,6 @@ try:
     from .privacy_queries import build_privacy_context, can_show_in_search_context, can_view_profile_context, privacy_note_for_profile
     from .user_queries import get_all_users
 except ImportError:
-    from db import get_connection
     from queries.building_queries import get_all_buildings
     from queries.club_queries import get_all_clubs
     from queries.event_queries import get_all_events
@@ -103,37 +101,36 @@ def search_everything(query: str, *, viewer_id: str | None, limit_per_section: i
         user_matches = search_users_for_friendship(viewer_id, normalized_query, limit=limit_per_section)
     else:
         user_matches = []
-        with get_connection() as connection:
-            for user in get_all_users():
-                context = build_privacy_context(connection, None, user["id"])
-                if not can_show_in_search_context(context):
-                    continue
-                visible_profile = can_view_profile_context(context)
-                score = _score_text(normalized_query, user["name"], user.get("email") or "", user.get("program") or "", user.get("year") or "")
-                if score <= 0:
-                    continue
-                user_matches.append(
-                    (
-                        score,
-                        {
-                            "id": user["id"],
-                            "name": user["name"],
-                            "email": user.get("email") if visible_profile else None,
-                            "program": user.get("program") if visible_profile else None,
-                            "year": user.get("year") if visible_profile else None,
-                            "profileImageUrl": user.get("profileImageUrl"),
-                            "attendingEventIds": [],
-                            "sharedClubCount": 0,
-                            "mutualFriendsCount": 0,
-                            "status": "none",
-                            "canReceiveFriendRequests": False,
-                            "canReceiveMessages": False,
-                            "canReceiveEventInvites": False,
-                            "isProfileRestricted": not visible_profile,
-                            "privacyNote": privacy_note_for_profile(context),
-                        },
-                    )
+        for user in get_all_users():
+            context = build_privacy_context(None, None, user["id"])
+            if not can_show_in_search_context(context):
+                continue
+            visible_profile = can_view_profile_context(context)
+            score = _score_text(normalized_query, user["name"], user.get("email") or "", user.get("program") or "", user.get("year") or "")
+            if score <= 0:
+                continue
+            user_matches.append(
+                (
+                    score,
+                    {
+                        "id": user["id"],
+                        "name": user["name"],
+                        "email": user.get("email") if visible_profile else None,
+                        "program": user.get("program") if visible_profile else None,
+                        "year": user.get("year") if visible_profile else None,
+                        "profileImageUrl": user.get("profileImageUrl"),
+                        "attendingEventIds": [],
+                        "sharedClubCount": 0,
+                        "mutualFriendsCount": 0,
+                        "status": "none",
+                        "canReceiveFriendRequests": False,
+                        "canReceiveMessages": False,
+                        "canReceiveEventInvites": False,
+                        "isProfileRestricted": not visible_profile,
+                        "privacyNote": privacy_note_for_profile(context),
+                    },
                 )
+            )
         user_matches.sort(key=lambda item: (item[0], item[1]["name"].lower()), reverse=True)
         user_matches = [item[1] for item in user_matches[:limit_per_section]]
 

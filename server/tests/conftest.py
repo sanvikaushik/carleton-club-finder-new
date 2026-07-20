@@ -1,23 +1,29 @@
 from __future__ import annotations
 
 import importlib
-import sqlite3
+import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
 from werkzeug.security import generate_password_hash
 
+REPO_ROOT = Path(__file__).resolve().parents[2]
+SERVER_DIR = Path(__file__).resolve().parents[1]
+# Prefer package imports via repo root so everyone shares `server.db`
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+# Remove bare server dir to avoid dual `db` / `server.db` modules
+sys.path = [p for p in sys.path if Path(p).resolve() != SERVER_DIR.resolve()]
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
 
 class DBFactory:
-    def __init__(self, db_path: Path):
-        self.db_path = db_path
-
-    def connection(self) -> sqlite3.Connection:
-        connection = sqlite3.connect(self.db_path)
-        connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA foreign_keys = ON;")
-        return connection
+    """Test helpers that write into the active MongoDB (mongomock) database."""
 
     def create_user(
         self,
@@ -32,49 +38,32 @@ class DBFactory:
         is_friend_profile: int = 0,
         avatar_color: str | None = None,
     ) -> dict:
+        from server.db import get_collection
+        from server.queries.privacy_queries import ensure_user_privacy_settings
+
         user_id = user_id or f"user-{uuid4().hex[:8]}"
         email = email or f"{user_id}@cmail.carleton.ca"
-        with self.connection() as connection:
-            connection.execute(
-                """
-                INSERT INTO users (
-                    id,
-                    name,
-                    program,
-                    year,
-                    email,
-                    password_hash,
-                    onboarding_completed,
-                    avatar_color,
-                    is_friend_profile
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
-                """,
-                (
-                    user_id,
-                    name,
-                    program,
-                    year,
-                    email.lower(),
-                    generate_password_hash(password),
-                    onboarding_completed,
-                    avatar_color,
-                    is_friend_profile,
-                ),
-            )
-            connection.commit()
-            row = connection.execute("SELECT * FROM users WHERE id = ?;", (user_id,)).fetchone()
-        return dict(row)
+        doc = {
+            "id": user_id,
+            "name": name,
+            "program": program,
+            "year": year,
+            "email": email.lower(),
+            "password_hash": generate_password_hash(password),
+            "onboarding_completed": onboarding_completed,
+            "avatar_color": avatar_color,
+            "is_friend_profile": is_friend_profile,
+            "profile_image_url": None,
+            "created_at": _now(),
+        }
+        get_collection("users").insert_one(doc)
+        ensure_user_privacy_settings(None, user_id)
+        return dict(doc)
 
     def create_building(self, *, building_id: str, name: str, floors: list[int]) -> dict:
-        with self.connection() as connection:
-            connection.execute("INSERT INTO buildings (id, name) VALUES (?, ?);", (building_id, name))
-            for floor in floors:
-                connection.execute(
-                    "INSERT INTO building_floors (building_id, floor) VALUES (?, ?);",
-                    (building_id, floor),
-                )
-            connection.commit()
+        from server.db import get_collection
+
+        get_collection("buildings").insert_one({"id": building_id, "name": name, "floors": floors})
         return {"id": building_id, "name": name, "floors": floors}
 
     def create_club(
@@ -90,45 +79,38 @@ class DBFactory:
         image_url: str | None = None,
         owner_user_id: str | None = None,
     ) -> dict:
+        from server.db import get_collection
+
         club_id = club_id or f"club-{uuid4().hex[:8]}"
-        with self.connection() as connection:
-            connection.execute(
-                """
-                INSERT INTO clubs (
-                    id,
-                    name,
-                    category,
-                    description,
-                    meeting_location,
-                    contact_email,
-                    social_link,
-                    image_url
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?);
-                """,
-                (club_id, name, category, description, meeting_location, contact_email, social_link, image_url),
-            )
-            if owner_user_id:
-                connection.execute(
-                    """
-                    INSERT INTO club_memberships (id, user_id, club_id, role)
-                    VALUES (?, ?, ?, 'owner');
-                    """,
-                    (f"cm-{uuid4().hex[:8]}", owner_user_id, club_id),
-                )
-            connection.commit()
+        get_collection("clubs").insert_one(
+            {
+                "id": club_id,
+                "name": name,
+                "category": category,
+                "description": description,
+                "meeting_location": meeting_location,
+                "contact_email": contact_email,
+                "social_link": social_link or "",
+                "image_url": image_url or "",
+                "created_at": _now(),
+            }
+        )
+        if owner_user_id:
+            self.create_membership(user_id=owner_user_id, club_id=club_id, role="owner")
         return {"id": club_id, "name": name, "category": category, "description": description}
 
     def create_membership(self, *, user_id: str, club_id: str, role: str) -> None:
-        with self.connection() as connection:
-            connection.execute(
-                """
-                INSERT INTO club_memberships (id, user_id, club_id, role)
-                VALUES (?, ?, ?, ?);
-                """,
-                (f"cm-{uuid4().hex[:8]}", user_id, club_id, role),
-            )
-            connection.commit()
+        from server.db import get_collection
+
+        get_collection("club_memberships").insert_one(
+            {
+                "id": f"cm-{uuid4().hex[:8]}",
+                "userId": user_id,
+                "clubId": club_id,
+                "role": role,
+                "createdAt": _now(),
+            }
+        )
 
     def create_event(
         self,
@@ -150,92 +132,58 @@ class DBFactory:
         status: str = "active",
         tags: list[str] | None = None,
     ) -> dict:
+        from server.db import get_collection
+
         event_id = event_id or f"event-{uuid4().hex[:8]}"
         tags = tags or ["Tech"]
-        with self.connection() as connection:
-            connection.execute(
-                """
-                INSERT INTO events (
-                    id,
-                    title,
-                    club_id,
-                    created_by_user_id,
-                    building_id,
-                    floor,
-                    room,
-                    start_time,
-                    end_time,
-                    attendance_count,
-                    capacity,
-                    food_available,
-                    food_type,
-                    description,
-                    image_url,
-                    status
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?);
-                """,
-                (
-                    event_id,
-                    title,
-                    club_id,
-                    created_by_user_id,
-                    building_id,
-                    floor,
-                    room,
-                    start_time,
-                    end_time,
-                    capacity,
-                    1 if food_available else 0,
-                    food_type,
-                    description,
-                    image_url,
-                    status,
-                ),
-            )
-            for position, tag in enumerate(tags):
-                connection.execute(
-                    "INSERT INTO event_tags (event_id, position, value) VALUES (?, ?, ?);",
-                    (event_id, position, tag),
-                )
-            connection.commit()
+        get_collection("events").insert_one(
+            {
+                "id": event_id,
+                "title": title,
+                "clubId": club_id,
+                "createdByUserId": created_by_user_id,
+                "building": building_id,
+                "floor": floor,
+                "room": room,
+                "startTime": start_time,
+                "endTime": end_time,
+                "attendanceCount": 0,
+                "capacity": capacity,
+                "foodAvailable": bool(food_available),
+                "foodType": food_type or "",
+                "description": description,
+                "imageUrl": image_url or "",
+                "status": status,
+                "tags": tags,
+                "created_at": _now(),
+            }
+        )
         return {"id": event_id, "club_id": club_id, "title": title}
 
     def add_attendance(self, *, user_id: str, event_id: str) -> None:
-        with self.connection() as connection:
-            connection.execute(
-                "INSERT OR IGNORE INTO event_attendees (user_id, event_id) VALUES (?, ?);",
-                (user_id, event_id),
-            )
-            connection.execute(
-                """
-                UPDATE events
-                SET attendance_count = (SELECT COUNT(*) FROM event_attendees WHERE event_id = ?)
-                WHERE id = ?;
-                """,
-                (event_id, event_id),
-            )
-            connection.commit()
+        from server.db import get_collection
+
+        attendees = get_collection("event_attendees")
+        if attendees.find_one({"userId": user_id, "eventId": event_id}) is None:
+            attendees.insert_one({"userId": user_id, "eventId": event_id, "createdAt": _now()})
+        count = attendees.count_documents({"eventId": event_id})
+        get_collection("events").update_one({"id": event_id}, {"$set": {"attendanceCount": count}})
 
     def follow_club(self, *, user_id: str, club_id: str) -> None:
-        with self.connection() as connection:
-            connection.execute(
-                "INSERT OR IGNORE INTO favorites (user_id, club_id) VALUES (?, ?);",
-                (user_id, club_id),
-            )
-            connection.commit()
+        from server.db import get_collection
+
+        favorites = get_collection("favorites")
+        if favorites.find_one({"userId": user_id, "clubId": club_id}) is None:
+            favorites.insert_one({"userId": user_id, "clubId": club_id, "followedAt": _now()})
 
     def add_friendship(self, *, user_id: str, friend_id: str) -> None:
-        with self.connection() as connection:
-            connection.execute(
-                "INSERT OR IGNORE INTO friends (user_id, friend_id) VALUES (?, ?);",
-                (user_id, friend_id),
-            )
-            connection.execute(
-                "INSERT OR IGNORE INTO friends (user_id, friend_id) VALUES (?, ?);",
-                (friend_id, user_id),
-            )
-            connection.commit()
+        from server.db import get_collection
+
+        friends = get_collection("friends")
+        if friends.find_one({"userId": user_id, "friendId": friend_id}) is None:
+            friends.insert_one({"userId": user_id, "friendId": friend_id, "createdAt": _now()})
+        if friends.find_one({"userId": friend_id, "friendId": user_id}) is None:
+            friends.insert_one({"userId": friend_id, "friendId": user_id, "createdAt": _now()})
 
     def create_notification(
         self,
@@ -248,51 +196,47 @@ class DBFactory:
         event_id: str | None = None,
         club_id: str | None = None,
     ) -> dict:
+        from server.db import get_collection
+
         notification_id = f"notif-{uuid4().hex[:8]}"
-        with self.connection() as connection:
-            connection.execute(
-                """
-                INSERT INTO notifications (
-                    id,
-                    user_id,
-                    type,
-                    title,
-                    message,
-                    actor_user_id,
-                    event_id,
-                    club_id
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?);
-                """,
-                (notification_id, user_id, notification_type, title, message, actor_user_id, event_id, club_id),
-            )
-            connection.commit()
-            row = connection.execute("SELECT * FROM notifications WHERE id = ?;", (notification_id,)).fetchone()
-        return dict(row)
-
-    def fetchone(self, query: str, params: tuple = ()) -> dict | None:
-        with self.connection() as connection:
-            row = connection.execute(query, params).fetchone()
-        return dict(row) if row else None
-
-    def fetchall(self, query: str, params: tuple = ()) -> list[dict]:
-        with self.connection() as connection:
-            rows = connection.execute(query, params).fetchall()
-        return [dict(row) for row in rows]
+        doc = {
+            "id": notification_id,
+            "userId": user_id,
+            "type": notification_type,
+            "title": title,
+            "message": message,
+            "actorUserId": actor_user_id,
+            "eventId": event_id,
+            "clubId": club_id,
+            "isRead": False,
+            "isDismissed": False,
+            "createdAt": _now(),
+            "link": None,
+        }
+        get_collection("notifications").insert_one(doc)
+        return dict(doc)
 
 
 @pytest.fixture
-def app(tmp_path, monkeypatch):
-    db_path = tmp_path / "clubfinder-test.sqlite3"
-    monkeypatch.setenv("CLUBFINDER_DB_PATH", str(db_path))
+def app(monkeypatch):
+    monkeypatch.setenv("MONGODB_USE_MOCK", "1")
+    monkeypatch.delenv("MONGODB_URI", raising=False)
+    monkeypatch.setenv("MONGODB_DB_NAME", f"clubfinder_test_{uuid4().hex[:8]}")
 
-    schema_path = Path(__file__).resolve().parents[1] / "DB_management" / "schema.sql"
-    connection = sqlite3.connect(db_path)
-    connection.executescript(schema_path.read_text(encoding="utf-8"))
-    connection.commit()
-    connection.close()
+    from server import db as db_module
 
-    factory = DBFactory(db_path)
+    db_module.reset_db_client()
+
+    # Import/reload app after env is set so indexes attach to the mock client
+    if "server.app" in sys.modules:
+        app_module = importlib.reload(sys.modules["server.app"])
+    else:
+        app_module = importlib.import_module("server.app")
+
+    flask_app = app_module.create_app()
+    flask_app.config.update(TESTING=True)
+
+    factory = DBFactory()
     factory.create_building(building_id="nicol", name="Nicol Building", floors=[1, 2, 3, 4])
     factory.create_building(building_id="uc", name="University Centre", floors=[1, 2])
     factory.create_user(
@@ -303,12 +247,10 @@ def app(tmp_path, monkeypatch):
         onboarding_completed=1,
     )
 
-    app_module = importlib.import_module("server.app")
-    app_module = importlib.reload(app_module)
-    flask_app = app_module.create_app()
-    flask_app.config.update(TESTING=True)
     flask_app.db_factory = factory
-    return flask_app
+    yield flask_app
+    db_module.drop_all_collections()
+    db_module.reset_db_client()
 
 
 @pytest.fixture

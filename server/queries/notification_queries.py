@@ -1,28 +1,33 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any
 from uuid import uuid4
 
 try:
-    from ..db import get_connection
+    from ..db import get_collection
 except ImportError:
-    from db import get_connection
+    from db import get_collection
 
 
-def _serialize_notification_row(row) -> dict[str, Any]:
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def _serialize_notification_row(doc: dict[str, Any]) -> dict[str, Any]:
     return {
-        "id": row["id"],
-        "user_id": row["user_id"],
-        "type": row["type"],
-        "title": row["title"],
-        "message": row["message"],
-        "is_read": bool(row["is_read"]),
-        "is_dismissed": bool(row["is_dismissed"]),
-        "created_at": row["created_at"],
-        "actor_user_id": row["actor_user_id"],
-        "event_id": row["event_id"],
-        "club_id": row["club_id"],
-        "link": row["link"],
+        "id": doc["id"],
+        "user_id": doc.get("userId") or doc.get("user_id"),
+        "type": doc["type"],
+        "title": doc["title"],
+        "message": doc["message"],
+        "is_read": bool(doc.get("isRead", doc.get("is_read", False))),
+        "is_dismissed": bool(doc.get("isDismissed", doc.get("is_dismissed", False))),
+        "created_at": doc.get("createdAt") or doc.get("created_at"),
+        "actor_user_id": doc.get("actorUserId", doc.get("actor_user_id")),
+        "event_id": doc.get("eventId", doc.get("event_id")),
+        "club_id": doc.get("clubId", doc.get("club_id")),
+        "link": doc.get("link"),
     }
 
 
@@ -38,185 +43,106 @@ def create_notification(
     link: str | None = None,
     dedupe_existing: bool = False,
 ) -> dict[str, Any]:
-    with get_connection() as connection:
-        if dedupe_existing:
-            existing = connection.execute(
-                """
-                SELECT *
-                FROM notifications
-                WHERE user_id = ?
-                  AND type = ?
-                  AND COALESCE(actor_user_id, '') = COALESCE(?, '')
-                  AND COALESCE(event_id, '') = COALESCE(?, '')
-                  AND COALESCE(club_id, '') = COALESCE(?, '')
-                  AND is_dismissed = 0
-                ORDER BY created_at DESC
-                LIMIT 1;
-                """,
-                (user_id, notification_type, actor_user_id, event_id, club_id),
-            ).fetchone()
-            if existing is not None:
+    notifications = get_collection("notifications")
+
+    if dedupe_existing:
+        # Match nullable foreign keys the way SQL COALESCE('', '') did
+        candidates = list(
+            notifications.find(
+                {
+                    "userId": user_id,
+                    "type": notification_type,
+                    "isDismissed": False,
+                }
+            ).sort([("createdAt", -1)])
+        )
+        for existing in candidates:
+            existing_actor = existing.get("actorUserId") or existing.get("actor_user_id") or ""
+            existing_event = existing.get("eventId") or existing.get("event_id") or ""
+            existing_club = existing.get("clubId") or existing.get("club_id") or ""
+            if (
+                existing_actor == (actor_user_id or "")
+                and existing_event == (event_id or "")
+                and existing_club == (club_id or "")
+            ):
                 return _serialize_notification_row(existing)
 
-        notification_id = f"notif_{uuid4().hex[:12]}"
-        connection.execute(
-            """
-            INSERT INTO notifications (
-                id,
-                user_id,
-                type,
-                title,
-                message,
-                actor_user_id,
-                event_id,
-                club_id,
-                link
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
-            """,
-            (notification_id, user_id, notification_type, title, message, actor_user_id, event_id, club_id, link),
-        )
-        connection.commit()
-
-        row = connection.execute(
-            """
-            SELECT *
-            FROM notifications
-            WHERE id = ?;
-            """,
-            (notification_id,),
-        ).fetchone()
-
+    notification_id = f"notif_{uuid4().hex[:12]}"
+    doc = {
+        "id": notification_id,
+        "userId": user_id,
+        "type": notification_type,
+        "title": title,
+        "message": message,
+        "isRead": False,
+        "isDismissed": False,
+        "createdAt": _now_iso(),
+        "actorUserId": actor_user_id,
+        "eventId": event_id,
+        "clubId": club_id,
+        "link": link,
+    }
+    notifications.insert_one(doc)
+    row = notifications.find_one({"id": notification_id})
     return _serialize_notification_row(row) if row else {}
 
 
 def list_notifications_for_user(user_id: str, *, include_dismissed: bool = False) -> list[dict[str, Any]]:
-    with get_connection() as connection:
-        if include_dismissed:
-            rows = connection.execute(
-                """
-                SELECT *
-                FROM notifications
-                WHERE user_id = ?
-                ORDER BY datetime(created_at) DESC, id DESC;
-                """,
-                (user_id,),
-            ).fetchall()
-        else:
-            rows = connection.execute(
-                """
-                SELECT *
-                FROM notifications
-                WHERE user_id = ?
-                  AND is_dismissed = 0
-                ORDER BY datetime(created_at) DESC, id DESC;
-                """,
-                (user_id,),
-            ).fetchall()
+    query: dict[str, Any] = {"userId": user_id}
+    if not include_dismissed:
+        query["isDismissed"] = False
 
+    rows = list(get_collection("notifications").find(query).sort([("createdAt", -1), ("id", -1)]))
     return [_serialize_notification_row(row) for row in rows]
 
 
 def get_unread_notification_count(user_id: str) -> int:
-    with get_connection() as connection:
-        row = connection.execute(
-            """
-            SELECT COUNT(*) AS unread_count
-            FROM notifications
-            WHERE user_id = ?
-              AND is_read = 0
-              AND is_dismissed = 0;
-            """,
-            (user_id,),
-        ).fetchone()
-    return int(row["unread_count"]) if row is not None else 0
+    return int(
+        get_collection("notifications").count_documents(
+            {
+                "userId": user_id,
+                "isRead": False,
+                "isDismissed": False,
+            }
+        )
+    )
 
 
 def mark_notification_read(user_id: str, notification_id: str) -> dict[str, Any] | None:
-    with get_connection() as connection:
-        existing = connection.execute(
-            """
-            SELECT *
-            FROM notifications
-            WHERE id = ?
-              AND user_id = ?;
-            """,
-            (notification_id, user_id),
-        ).fetchone()
-        if existing is None:
-            return None
+    notifications = get_collection("notifications")
+    existing = notifications.find_one({"id": notification_id, "userId": user_id})
+    if existing is None:
+        return None
 
-        connection.execute(
-            """
-            UPDATE notifications
-            SET is_read = 1
-            WHERE id = ?
-              AND user_id = ?;
-            """,
-            (notification_id, user_id),
-        )
-        connection.commit()
-
-        row = connection.execute(
-            """
-            SELECT *
-            FROM notifications
-            WHERE id = ?;
-            """,
-            (notification_id,),
-        ).fetchone()
-
+    notifications.update_one(
+        {"id": notification_id, "userId": user_id},
+        {"$set": {"isRead": True}},
+    )
+    row = notifications.find_one({"id": notification_id})
     return _serialize_notification_row(row) if row else None
 
 
 def mark_all_notifications_read(user_id: str) -> int:
-    with get_connection() as connection:
-        cursor = connection.execute(
-            """
-            UPDATE notifications
-            SET is_read = 1
-            WHERE user_id = ?
-              AND is_read = 0
-              AND is_dismissed = 0;
-            """,
-            (user_id,),
-        )
-        connection.commit()
-    return int(cursor.rowcount or 0)
+    result = get_collection("notifications").update_many(
+        {
+            "userId": user_id,
+            "isRead": False,
+            "isDismissed": False,
+        },
+        {"$set": {"isRead": True}},
+    )
+    return int(result.modified_count or 0)
 
 
 def dismiss_notification(user_id: str, notification_id: str) -> dict[str, Any] | None:
-    with get_connection() as connection:
-        existing = connection.execute(
-            """
-            SELECT *
-            FROM notifications
-            WHERE id = ?
-              AND user_id = ?;
-            """,
-            (notification_id, user_id),
-        ).fetchone()
-        if existing is None:
-            return None
+    notifications = get_collection("notifications")
+    existing = notifications.find_one({"id": notification_id, "userId": user_id})
+    if existing is None:
+        return None
 
-        connection.execute(
-            """
-            UPDATE notifications
-            SET is_dismissed = 1
-            WHERE id = ?
-              AND user_id = ?;
-            """,
-            (notification_id, user_id),
-        )
-        connection.commit()
-
-        row = connection.execute(
-            """
-            SELECT *
-            FROM notifications
-            WHERE id = ?;
-            """,
-            (notification_id,),
-        ).fetchone()
-
+    notifications.update_one(
+        {"id": notification_id, "userId": user_id},
+        {"$set": {"isDismissed": True}},
+    )
+    row = notifications.find_one({"id": notification_id})
     return _serialize_notification_row(row) if row else None

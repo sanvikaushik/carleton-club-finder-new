@@ -1,0 +1,182 @@
+/* profile styles — class names preserved from app.css */
+.badge {
+  border-radius: 999px;
+  padding: 6px 10px;
+  font-weight: 900;
+  font-size: 11px;
+  background: rgba(200, 16, 46, 0.18);
+  border: 1px solid rgba(200, 16, 46, 0.35);
+}
+.badge.subtle {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+.profileHero {
+  padding: 14px;
+  border-radius: var(--radius);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  box-shadow: var(--shadow);
+  margin-bottom: 12px;
+}
+.profileName {
+  font-weight: 1000;
+  font-size: 18px;
+}
+.profileProgram {
+  margin-top: 6px;
+  font-weight: 900;
+  font-size: 13px;
+  color: var(--muted);
+}
+.profileSessionRow {
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.profileSessionMeta {
+  font-weight: 800;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.86);
+}
+.profileAuthActions {
+  display: flex;
+  gap: 10px;
+}
+.profileSessionBtn {
+  min-width: 88px;
+}
+.profileSessionPrimary {
+  width: auto;
+  min-width: 96px;
+}
+.profileListRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 14px;
+  padding: 12px;
+}
+.profileListMain {
+  min-width: 0;
+}
+.profileListName {
+  font-weight: 1000;
+  font-size: 13px;
+}
+.profileListMeta {
+  margin-top: 4px;
+  color: var(--muted);
+  font-weight: 900;
+  font-size: 12px;
+}
+.profileEventRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 14px;
+  padding: 12px;
+}
+.profileEventMain {
+  min-width: 0;
+}
+.profileEventTitle {
+  font-weight: 1000;
+  font-size: 13px;
+}
+.profileEventMeta {
+  margin-top: 4px;
+  color: var(--muted);
+  font-weight: 800;
+  font-size: 12px;
+}
+.profileHeroTop {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.profileHeroAvatarWrap {
+  flex-shrink: 0;
+}
+.profileHeroAvatar {
+  width: 68px;
+  height: 68px;
+  object-fit: cover;
+  border-radius: 22px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+}
+.profileHeroAvatar.fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 1000;
+  background: linear-gradient(135deg, rgba(200, 16, 46, 0.82), rgba(255, 255, 255, 0.08));
+}
+.badgeShelf {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.badgeCard {
+  border-radius: 16px;
+  padding: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.04);
+}
+.badgeCard.unlocked {
+  background: linear-gradient(180deg, rgba(200, 16, 46, 0.18), rgba(255, 255, 255, 0.04));
+  border-color: rgba(200, 16, 46, 0.28);
+}
+.badgeCardTitle {
+  font-size: 13px;
+  font-weight: 1000;
+}
+.badgeCardMeta {
+  margin-top: 4px;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--muted);
+}
+.profilePreferenceActions {
+  margin-top: 12px;
+}
+.privacyBadgeRow {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.privacySettingsGrid {
+  margin-top: 14px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.privacySettingCard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+}
+.privacySettingTitle {
+  font-size: 13px;
+  font-weight: 1000;
+  color: rgba(255, 255, 255, 0.96);
+}
+.privacySettingHelp,
+.privacyToggleCard {
+  justify-content: space-between;
+}

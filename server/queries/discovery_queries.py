@@ -4,9 +4,9 @@ from collections import Counter, defaultdict
 from datetime import datetime, timedelta
 
 try:
-    from ..db import get_connection
+    from ..db import get_collection
 except ImportError:
-    from db import get_connection
+    from db import get_collection
 
 try:
     from .club_queries import get_all_clubs, get_club_by_id, get_club_tags
@@ -46,31 +46,39 @@ def _get_friend_follow_rows(friend_ids: list[str], viewer_id: str | None = None)
     if not friend_ids:
         return []
 
-    placeholders = ",".join("?" for _ in friend_ids)
-    with get_connection() as connection:
-        rows = connection.execute(
-            f"""
-            SELECT
-                fav.user_id,
-                fav.club_id,
-                fav.followed_at,
-                u.name AS user_name,
-                c.name AS club_name
-            FROM favorites fav
-            JOIN users u ON u.id = fav.user_id
-            JOIN clubs c ON c.id = fav.club_id
-            WHERE fav.user_id IN ({placeholders})
-            ORDER BY fav.followed_at DESC;
-            """,
-            tuple(friend_ids),
-        ).fetchall()
-        filtered_rows = []
-        for row in rows:
-            if viewer_id:
-                context = build_privacy_context(connection, viewer_id, row["user_id"])
-                if not can_view_activity_context(context) or not can_view_clubs_context(context):
-                    continue
-            filtered_rows.append(dict(row))
+    favorites = list(
+        get_collection("favorites")
+        .find({"userId": {"$in": friend_ids}})
+        .sort([("followedAt", -1)])
+    )
+    user_ids = list({fav.get("userId") for fav in favorites if fav.get("userId")})
+    club_ids = list({fav.get("clubId") for fav in favorites if fav.get("clubId")})
+    users = {
+        user["id"]: user
+        for user in get_collection("users").find({"id": {"$in": user_ids}}, {"id": 1, "name": 1})
+    }
+    clubs = {
+        club["id"]: club
+        for club in get_collection("clubs").find({"id": {"$in": club_ids}}, {"id": 1, "name": 1})
+    }
+
+    filtered_rows = []
+    for fav in favorites:
+        user_id = fav.get("userId")
+        club_id = fav.get("clubId")
+        if viewer_id:
+            context = build_privacy_context(None, viewer_id, user_id)
+            if not can_view_activity_context(context) or not can_view_clubs_context(context):
+                continue
+        filtered_rows.append(
+            {
+                "user_id": user_id,
+                "club_id": club_id,
+                "followed_at": fav.get("followedAt") or fav.get("followed_at"),
+                "user_name": users.get(user_id, {}).get("name"),
+                "club_name": clubs.get(club_id, {}).get("name"),
+            }
+        )
     return filtered_rows
 
 
