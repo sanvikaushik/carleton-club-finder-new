@@ -48,21 +48,22 @@ npm run dev
 
 Frontend runs at `http://localhost:5173` (Vite proxies `/api` and `/uploads` to Flask).
 
-### Campus map (Mapillary street walk)
+### Campus map (Google Street View)
 
-The home / building maps use **MapLibre** (interactive Carleton map + hover building names) and **Mapillary** (street-level walk).
+The home / building maps use **Google Maps** (interactive Carleton map + hover building names) and **Street View** (360° walk).
 
-1. Sign in at [mapillary.com](https://www.mapillary.com) and [register an application](https://www.mapillary.com/dashboard/developers).
-2. Copy the **Client Token** / access token.
-3. Copy `.env.example` to `.env` in the project root and set:
+1. Open [Google Cloud Console](https://console.cloud.google.com/) and create (or pick) a project.
+2. Enable **Maps JavaScript API**.
+3. Create an **API key** under Credentials. For local dev, you can restrict it by HTTP referrer `http://localhost:5173/*` (optional but recommended).
+4. Copy `.env.example` to `.env` in the project root and set:
 
 ```bash
-VITE_MAPILLARY_ACCESS_TOKEN=your_client_token_here
+VITE_GOOGLE_MAPS_API_KEY=your_maps_api_key_here
 ```
 
-4. Restart `npm run dev`.
+5. Restart `npm run dev`.
 
-Without a token, the interactive map and building hover still work; street walk shows a setup banner.
+Without a key, the map shows a setup banner. With a key: hover buildings for names, click for events, use **Enter Street View** or the yellow pegman to walk campus in 360°.
 
 ## Extending the app
 
